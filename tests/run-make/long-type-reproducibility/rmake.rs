@@ -90,6 +90,42 @@ fn main() {
     );
 }
 
+#[cfg(unix)]
+fn long_type_file_mode_is_preserved() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let expected = nested("u64");
+    let found = nested("u16");
+    rfs::write(
+        "preserve_mode.rs",
+        format!(
+            r#"#![crate_type = "lib"]
+type A = {expected};
+type B = {found};
+pub fn f(x: B) -> A {{ x }}
+"#
+        ),
+    );
+    let compile_once = || {
+        rustc()
+            .input("preserve_mode.rs")
+            .emit("metadata")
+            .output("preserve_mode.rmeta")
+            .arg("--diagnostic-width=60")
+            .run_fail()
+            .assert_exit_code(1);
+    };
+    compile_once();
+    let files = shallow_find_files(".", |path| filename_contains(path, "preserve_mode.long-type-"));
+    assert_eq!(files.len(), 1);
+    let path = &files[0];
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    compile_once();
+    let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "replacing a long-type file must preserve existing permissions");
+}
+
 fn main() {
     let first = compile("u16");
     assert_eq!(first, compile("u16"));
@@ -101,4 +137,6 @@ fn main() {
     assert_eq!(first, compile("u16"));
 
     projection_ambiguity_preserves_long_type_collection();
+    #[cfg(unix)]
+    long_type_file_mode_is_preserved();
 }

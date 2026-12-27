@@ -28,15 +28,18 @@ use crate::{
 /// invocations may produce the same filename for identical contents.
 fn write_long_types(path: &Path, types: &[String]) -> io::Result<()> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    #[cfg(unix)]
+    let previous_permissions = std::fs::metadata(path).ok().map(|meta| meta.permissions());
     let mut file = {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
 
-            // Match ordinary file creation permissions, subject to the process umask.
-            tempfile::Builder::new()
-                .permissions(std::fs::Permissions::from_mode(0o666))
-                .tempfile_in(parent)?
+            // Preserve permissions when replacing an existing file. For a new
+            // file, match ordinary creation permissions subject to the umask.
+            let permissions =
+                previous_permissions.unwrap_or_else(|| std::fs::Permissions::from_mode(0o666));
+            tempfile::Builder::new().permissions(permissions).tempfile_in(parent)?
         }
         #[cfg(not(unix))]
         {
