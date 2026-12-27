@@ -1263,7 +1263,18 @@ impl<'a> Diag<'a> {
     }
 
     pub fn with_long_ty_path(mut self, long_types: LongTypes) -> Self {
-        self.long_ty_path = long_types;
+        let Some(incoming) = long_types else {
+            return self;
+        };
+        if let Some(existing) = &mut self.long_ty_path {
+            for ty in incoming.types {
+                if !existing.types.contains(&ty) {
+                    existing.types.push(ty);
+                }
+            }
+        } else {
+            self.long_ty_path = Some(incoming);
+        }
         self
     }
 

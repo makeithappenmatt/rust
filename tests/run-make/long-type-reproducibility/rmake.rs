@@ -45,6 +45,51 @@ pub fn f(x: B) -> A {{ x }}
     stderr
 }
 
+fn projection_ambiguity_preserves_long_type_collection() {
+    rfs::write(
+        "projection.rs",
+        r#"
+trait Test<Rhs = Self> {
+    type Output;
+    fn test(self, rhs: Rhs) -> Self::Output;
+}
+impl Test<u32> for u64 {
+    type Output = u64;
+    fn test(self, _: u32) -> u64 { self }
+}
+impl Test<u64> for u64 {
+    type Output = u64;
+    fn test(self, _: u64) -> u64 { self }
+}
+fn get<T>(_x: &*const *const *const *const *const *const *const *const *const *const T) -> T {
+    todo!()
+}
+fn make<T>() -> T { todo!() }
+fn main() {
+    let x: u64 = 1;
+    let f = |y| x.test(get(&y));
+    f(make());
+}
+"#,
+    );
+    let stderr = rustc()
+        .input("projection.rs")
+        .arg("--edition=2024")
+        .arg("--diagnostic-width=60")
+        .run_fail()
+        .assert_exit_code(1)
+        .stderr_utf8();
+    let e0284 = stderr.split("error[E0283]").next().expect("stderr contains E0284 before E0283");
+    assert!(
+        e0284.contains("error[E0284]: type annotations needed for `*const *const *const *const _`"),
+        "expected E0284 to show the shortened closure parameter type:\n{stderr}"
+    );
+    assert!(
+        e0284.contains("the full name for the type has been written to"),
+        "E0284 lost the long-type collection collected by emit_inference_failure_err:\n{stderr}"
+    );
+}
+
 fn main() {
     let first = compile("u16");
     assert_eq!(first, compile("u16"));
@@ -54,4 +99,6 @@ fn main() {
     compile("u32");
 
     assert_eq!(first, compile("u16"));
+
+    projection_ambiguity_preserves_long_type_collection();
 }
